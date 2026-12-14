@@ -1,6 +1,10 @@
 #include <iostream>
+#include <filesystem>
 
-int main() {
-    std::cout << "Hello, World!" << std::endl;
+namespace fs = std::filesystem;
+
+int main(int argc, char* argv[]) {
+    std::cout << argv[1];
+
     return 0;
 }
