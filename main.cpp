@@ -13,6 +13,11 @@ void walk(const fs::path& dir) {
     }
     const fs::directory_iterator end;
     for (; it != end ; it.increment(ec)) {
+        if (ec) {
+            std::cerr << "Warning: error iterating inside '" << dir.string() << "': " << ec.message() << '\n';
+            ec.clear();
+            continue;
+        }
         const fs::directory_entry& entry = *it;
         std::error_code type_ec;
         if (entry.is_directory(type_ec)) {
