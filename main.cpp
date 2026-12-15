@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <filesystem>
 #include <set>
@@ -25,20 +26,57 @@ Node scan(const fs::path& path, SeenSet seen) {
     Node node;
     node.name = path.filename().string();
     struct stat st;
+    if (::lstat(path.c_str(), &st) != 0) {
+        node.unreadable = true;
+        return node;
+    }
+    if (S_ISDIR(st.st_mode)) node.type = NodeType::Directory;
+    else if (S_ISLNK(st.st_mode)) node.type = NodeType::Symlink;
+    else if (S_ISREG(st.st_mode)) node.type = NodeType::File;
+
+    node.size = st.st_size;
+    if (!S_ISDIR(st.st_mode) && st.st_nlink > 1) {
+        FileId id{st.st_dev, st.st_ino};
+        if (!seen.insert(id).second) {
+            node.size = 0;
+        }
+    }
+    if (S_ISDIR(st.st_mode)) {
+        std::error_code ec;
+        fs::directory_iterator it(path,ec);
+        if (ec) {
+            std::cerr << "Warning: cannot open '" << path.string() << "': " << ec.message() << "\n";
+            node.unreadable = true;
+            return node;
+        }
+        const fs::directory_iterator end;
+        for (; it != end; it.increment(ec)) {
+            if (ec) {
+                std::cerr << "Warning: error iterating in '" << path.string() << "': " << ec.message() << "\n";
+                ec.clear();
+                continue;
+            }
+            Node child = scan(it->path(), seen);
+            node.size += child.size;
+            node.children.push_back(child);
+        }
+    }
+    return node;
 }
 
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::cerr << "Usage: " << (argc > 0 ? argv[0] : "walk") << " <directory>\n";
+    if (argc < 1) {
+        std::cerr << "Usage: " << argv[1] << " <directory>\n";
         return 1;
     }
-    fs::path start_path(argv[1]);
-    std::error_code ec;
-    if (!fs::exists(start_path,ec)) {
-        std::cerr << "Error: path '" << start_path.string() << "' does not exist.\n";
-        return 1;
+    SeenSet seen;
+    Node root = scan(argv[1],seen);
+    std::sort(root.children.begin(), root.children.end(),[](const Node& a, const Node&b){return a.size < b.size;});
+    std::cout << root.size << "    " << argv[1] << "/n";
+
+    for (const Node& c : root.children) {
+        std::cout << std::setw(8) << c.size << " " << c.name << (c.type == NodeType::Directory ? "/" : "") << (c.unreadable ? "[incomplete]" : "") << "\n";
     }
-    // walk(start_path);
 
     return 0;
 }
