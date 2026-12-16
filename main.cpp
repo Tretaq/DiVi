@@ -64,6 +64,19 @@ Node scan(const fs::path& path, SeenSet& seen) {
     return node;
 }
 
+std::string humanSize(std::uintmax_t bytes) {
+    const char* units[] = {"B","K","M","G","T","P"};
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 5) {
+        value /= 1024;
+        ++unit;
+    }
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
+    return buf;
+}
+
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         std::cerr << "Usage: " << argv[0] << " <directory>\n";
@@ -72,12 +85,11 @@ int main(int argc, char* argv[]) {
     SeenSet seen;
     Node root = scan(argv[1],seen);
     std::sort(root.children.begin(), root.children.end(),[](const Node& a, const Node&b){return a.size < b.size;});
-    std::cout << root.size << "    " << argv[1] << "\n";
+    std::cout << humanSize(root.size) << "    " << argv[1] << "\n";
 
     for (const Node& c : root.children) {
-        std::cout << std::setw(8) << c.size << " " << c.name << (c.type == NodeType::Directory ? "/" : "") << (c.unreadable ? "[incomplete]" : "") << "\n";
+        std::cout << std::setw(8) << humanSize(c.size) << " " << c.name << (c.type == NodeType::Directory ? "/" : "") << (c.unreadable ? " [incomplete]" : "") << "\n";
     }
-
     return 0;
 }
 
