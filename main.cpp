@@ -1,19 +1,26 @@
 #include <algorithm>
 #include <iostream>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <vector>
 #include <sys/stat.h>
 namespace fs = std::filesystem;
 
 enum class NodeType { File, Directory, Symlink, Other};
-
+enum class SortKey { Size, Name};
 struct Node {
     std::string name;
     NodeType type = NodeType::Other;
     std::uintmax_t size = 0;
     bool unreadable = false;
     std::vector<Node> children;
+};
+
+struct Options {
+    fs::path path;
+    int maxDepth = 1;
+    SortKey sort = SortKey::Size;
 };
 
 using FileId = std::pair<dev_t, ino_t>; // dev_t holds an id of where ti is and ino_t data type
@@ -75,6 +82,49 @@ std::string humanSize(std::uintmax_t bytes) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
     return buf;
+}
+
+std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or nothing
+    Options opt;
+    bool havePath = false;
+    for (int i = 1 ; i < argc ; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-d" || arg == "--depth") {
+            if (i + 1 > argc) {
+                std::cerr << "Error: " << arg << " needs a value\n";
+                return std::nullopt;
+            }
+            try {
+                opt.maxDepth = std::stoi(argv[++i]);
+            } catch (const std::exception&) {
+                std::cerr << "Error: invalid depth '" << argv[i] << "'\n";
+                return std::nullopt;
+            }
+            if (opt.maxDepth < 0) {
+                std::cerr << "Error: depth must be >= 0\n";
+                return std::nullopt;
+            }
+        }
+         else if (arg == "-s" || arg == "--sort") {
+             if (i + 1 >= argc) {
+                 std::cerr << "Error: " << arg << " needs a value\n";
+                 return std::nullopt;
+             }
+             std::string value = argv[++i];
+             opt.sort = (value == "size") ? SortKey::Size : SortKey::Name;
+         } else if (!arg.empty() || arg[0] == '-') {
+             std::cerr << "Error: unknown option '" << arg << "'\n";
+             return std::nullopt;
+         } else {
+             opt.path = arg;
+             havePath = true;
+         }
+    }
+    if (!havePath) {
+        std::cerr << "Error: missing path\n";
+        return std::nullopt;
+    }
+    return opt;
 }
 
 int main(int argc, char* argv[]) {
