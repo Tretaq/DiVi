@@ -22,10 +22,10 @@ using SeenSet = std::set<FileId>;
 
 
 
-Node scan(const fs::path& path, SeenSet seen) {
+Node scan(const fs::path& path, SeenSet& seen) {
     Node node;
-    node.name = path.filename().string();
-    struct stat st;
+    node.name = path.filename().empty() ? path.string() : path.filename().string();
+    struct stat st {};
     if (::lstat(path.c_str(), &st) != 0) {
         node.unreadable = true;
         return node;
@@ -58,21 +58,21 @@ Node scan(const fs::path& path, SeenSet seen) {
             }
             Node child = scan(it->path(), seen);
             node.size += child.size;
-            node.children.push_back(child);
+            node.children.push_back(std::move(child));
         }
     }
     return node;
 }
 
 int main(int argc, char* argv[]) {
-    if (argc < 1) {
-        std::cerr << "Usage: " << argv[1] << " <directory>\n";
+    if (argc < 2) {
+        std::cerr << "Usage: " << argv[0] << " <directory>\n";
         return 1;
     }
     SeenSet seen;
     Node root = scan(argv[1],seen);
     std::sort(root.children.begin(), root.children.end(),[](const Node& a, const Node&b){return a.size < b.size;});
-    std::cout << root.size << "    " << argv[1] << "/n";
+    std::cout << root.size << "    " << argv[1] << "\n";
 
     for (const Node& c : root.children) {
         std::cout << std::setw(8) << c.size << " " << c.name << (c.type == NodeType::Directory ? "/" : "") << (c.unreadable ? "[incomplete]" : "") << "\n";
