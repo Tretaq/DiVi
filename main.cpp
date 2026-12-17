@@ -6,6 +6,12 @@
 #include <set>
 #include <vector>
 #include <sys/stat.h>
+#include <cstdint>
+#include <cstdio>
+#include <iomanip>
+#include <string>
+#include <utility>
+
 namespace fs = std::filesystem;
 
 enum class NodeType { File, Directory, Symlink, Other};
@@ -69,7 +75,7 @@ Node scan(const fs::path& path, SeenSet& seen) {
     return node;
 }
 void printUsage(const char* prog) {
-    std::cerr << "Usage: " << prog << "[-d N | --depth N] [-s size|name | --size size|name] <path>\n";
+    std::cerr << "Usage: " << prog << "[-d N | --depth N] [-s size|name | --sort size|name] <path>\n";
 }
 std::string makeBar(double fraction, int width) {
     int filled = static_cast<int>(std::lround(fraction * width));
@@ -91,7 +97,7 @@ std::string humanSize(std::uintmax_t bytes) {
 void printTree(const Node& node, int depth, int maxDepth) {
     if (depth > maxDepth) return;
     for (const Node& c : node.children) {
-        double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size / node.size);
+        double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(node.size);
         std::cout << std::string(depth * 2, ' ') << std::setw(8) << humanSize(c.size) << ' ' << std::fixed
         << std::setprecision(1) << std::setw(5) << frac * 100 << "% "
         << makeBar(frac,20) << ' '
@@ -105,8 +111,8 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
     bool havePath = false;
     for (int i = 1 ; i < argc ; ++i) {
         std::string arg = argv[i];
-        if (arg == "-d" || arg == "--depth") {
-            if (i + 1 > argc) {
+        if (arg == "-d"|| arg == "--depth") {
+            if (i + 1 >= argc) {
                 std::cerr << "Error: " << arg << " needs a value\n";
                 return std::nullopt;
             }
@@ -128,12 +134,15 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
              }
              std::string value = argv[++i];
              opt.sort = (value == "size") ? SortKey::Size : SortKey::Name;
-         } else if (!arg.empty() || arg[0] == '-') {
+         } else if (!arg.empty() && arg[0] == '-') {
              std::cerr << "Error: unknown option '" << arg << "'\n";
              return std::nullopt;
-         } else {
+         } else if (!arg.empty()) {
              opt.path = arg;
              havePath = true;
+         } else {
+             std::cerr << "Error: path cannot be empty\n";
+             return std::nullopt;
          }
     }
     if (!havePath) {
@@ -141,6 +150,18 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
         return std::nullopt;
     }
     return opt;
+}
+
+void sortTree(Node& node, SortKey key) {
+    std::sort(node.children.begin(), node.children.end(), [key](const Node& a,const Node& b) {
+        if (key == SortKey::Size) {
+            if (a.size != b.size)
+                return a.size > b.size;
+            return a.name < b.name;
+        }
+        return a.name < b.name;
+    });
+    for (Node& c : node.children) sortTree(c,key);
 }
 
 int main(int argc, char* argv[]) {
@@ -156,6 +177,7 @@ int main(int argc, char* argv[]) {
     }
     SeenSet seen;
     Node root = scan(opts->path, seen);
+    sortTree(root,opts->sort);
 
     std::cout << humanSize(root.size) << " " << opts->path.string() << (root.unreadable ? " [incomplete]" : "") << "\n";
     printTree(root,0,opts->maxDepth);
