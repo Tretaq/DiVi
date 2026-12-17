@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <filesystem>
 #include <optional>
@@ -25,9 +26,6 @@ struct Options {
 
 using FileId = std::pair<dev_t, ino_t>; // dev_t holds an id of where ti is and ino_t data type
 using SeenSet = std::set<FileId>;
-
-
-
 
 Node scan(const fs::path& path, SeenSet& seen) {
     Node node;
@@ -70,7 +68,14 @@ Node scan(const fs::path& path, SeenSet& seen) {
     }
     return node;
 }
-
+void printUsage(const char* prog) {
+    std::cerr << "Usage: " << prog << "[-d N | --depth N] [-s size|name | --size size|name] <path>\n";
+}
+std::string makeBar(double fraction, int width) {
+    int filled = static_cast<int>(std::lround(fraction * width));
+    filled = std::clamp(filled,0,width);
+    return "[" + std::string(filled,'#') + std::string(width - filled, ' ') + "]";
+}
 std::string humanSize(std::uintmax_t bytes) {
     const char* units[] = {"B","K","M","G","T","P"};
     double value = static_cast<double>(bytes);
@@ -83,7 +88,18 @@ std::string humanSize(std::uintmax_t bytes) {
     std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
     return buf;
 }
-
+void printTree(const Node& node, int depth, int maxDepth) {
+    if (depth > maxDepth) return;
+    for (const Node& c : node.children) {
+        double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size / node.size);
+        std::cout << std::string(depth * 2, ' ') << std::setw(8) << humanSize(c.size) << ' ' << std::fixed
+        << std::setprecision(1) << std::setw(5) << frac * 100 << "% "
+        << makeBar(frac,20) << ' '
+        << c.name << (c.type == NodeType::Directory ? "/" : "")
+        << (c.unreadable ? " [incomplete]" : "") << "\n";
+        printTree(c,depth + 1, maxDepth);
+    }
+}
 std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or nothing
     Options opt;
     bool havePath = false;
@@ -128,18 +144,21 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
 }
 
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::cerr << "Usage: " << argv[0] << " <directory>\n";
+    auto opts = parseArgs(argc,argv);
+    if (!opts) {
+        printUsage(argv[0]);
+        return 1;
+    }
+    std::error_code ec;
+    if (!fs::exists(opts->path, ec)) {
+        std::cerr << "Error: cannot access '" << opts->path.string() << "': " << (ec ? ec.message() : "no such path") << "\n";
         return 1;
     }
     SeenSet seen;
-    Node root = scan(argv[1],seen);
-    std::sort(root.children.begin(), root.children.end(),[](const Node& a, const Node&b){return a.size < b.size;});
-    std::cout << humanSize(root.size) << "    " << argv[1] << "\n";
+    Node root = scan(opts->path, seen);
 
-    for (const Node& c : root.children) {
-        std::cout << std::setw(8) << humanSize(c.size) << " " << c.name << (c.type == NodeType::Directory ? "/" : "") << (c.unreadable ? " [incomplete]" : "") << "\n";
-    }
+    std::cout << humanSize(root.size) << " " << opts->path.string() << (root.unreadable ? " [incomplete]" : "") << "\n";
+    printTree(root,0,opts->maxDepth);
     return 0;
 }
 
