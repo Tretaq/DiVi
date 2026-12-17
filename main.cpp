@@ -11,8 +11,24 @@
 #include <iomanip>
 #include <string>
 #include <utility>
-
+#include <ncurses.h>
 namespace fs = std::filesystem;
+
+class Terminal {
+public:
+    Terminal() {
+        initscr();
+        cbreak();
+        noecho();
+        keypad(stdscr,TRUE);
+        curs_set(0);
+    }
+    ~Terminal() {
+        endwin();
+    }
+    Terminal(const Terminal&) = delete;
+    Terminal& operator=(const Terminal&) = delete;
+};
 
 enum class NodeType { File, Directory, Symlink, Other};
 enum class SortKey { Size, Name};
@@ -32,7 +48,14 @@ struct Options {
 
 using FileId = std::pair<dev_t, ino_t>; // dev_t holds an id of where ti is and ino_t data type
 using SeenSet = std::set<FileId>;
+struct Frame {
+    const Node* node;
+    int selected = 0;
+    int top = 0;
+};
+std::vector<Frame> stack;
 
+// scan
 Node scan(const fs::path& path, SeenSet& seen) {
     Node node;
     node.name = path.filename().empty() ? path.string() : path.filename().string();
@@ -74,6 +97,7 @@ Node scan(const fs::path& path, SeenSet& seen) {
     }
     return node;
 }
+// Cli
 void printUsage(const char* prog) {
     std::cerr << "Usage: " << prog << "[-d N | --depth N] [-s size|name | --sort size|name] <path>\n";
 }
