@@ -14,24 +14,9 @@
 #include <ncurses.h>
 namespace fs = std::filesystem;
 
-class Terminal {
-public:
-    Terminal() {
-        initscr();
-        cbreak();
-        noecho();
-        keypad(stdscr,TRUE);
-        curs_set(0);
-    }
-    ~Terminal() {
-        endwin();
-    }
-    Terminal(const Terminal&) = delete;
-    Terminal& operator=(const Terminal&) = delete;
-};
-
 enum class NodeType { File, Directory, Symlink, Other};
 enum class SortKey { Size, Name};
+
 struct Node {
     std::string name;
     NodeType type = NodeType::Other;
@@ -40,22 +25,17 @@ struct Node {
     std::vector<Node> children;
 };
 
+using FileId = std::pair<dev_t, ino_t>; // dev_t holds an id of where ti is and ino_t data type
+using SeenSet = std::set<FileId>;
+
 struct Options {
     fs::path path;
     int maxDepth = 1;
     SortKey sort = SortKey::Size;
 };
 
-using FileId = std::pair<dev_t, ino_t>; // dev_t holds an id of where ti is and ino_t data type
-using SeenSet = std::set<FileId>;
-struct Frame {
-    const Node* node;
-    int selected = 0;
-    int top = 0;
-};
-std::vector<Frame> stack;
+//scanning
 
-// scan
 Node scan(const fs::path& path, SeenSet& seen) {
     Node node;
     node.name = path.filename().empty() ? path.string() : path.filename().string();
@@ -97,38 +77,10 @@ Node scan(const fs::path& path, SeenSet& seen) {
     }
     return node;
 }
-// Cli
+// cli
+
 void printUsage(const char* prog) {
     std::cerr << "Usage: " << prog << "[-d N | --depth N] [-s size|name | --sort size|name] <path>\n";
-}
-std::string makeBar(double fraction, int width) {
-    int filled = static_cast<int>(std::lround(fraction * width));
-    filled = std::clamp(filled,0,width);
-    return "[" + std::string(filled,'#') + std::string(width - filled, ' ') + "]";
-}
-std::string humanSize(std::uintmax_t bytes) {
-    const char* units[] = {"B","K","M","G","T","P"};
-    double value = static_cast<double>(bytes);
-    int unit = 0;
-    while (value >= 1024.0 && unit < 5) {
-        value /= 1024;
-        ++unit;
-    }
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
-    return buf;
-}
-void printTree(const Node& node, int depth, int maxDepth) {
-    if (depth > maxDepth) return;
-    for (const Node& c : node.children) {
-        double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(node.size);
-        std::cout << std::string(depth * 2, ' ') << std::setw(8) << humanSize(c.size) << ' ' << std::fixed
-        << std::setprecision(1) << std::setw(5) << frac * 100 << "% "
-        << makeBar(frac,20) << ' '
-        << c.name << (c.type == NodeType::Directory ? "/" : "")
-        << (c.unreadable ? " [incomplete]" : "") << "\n";
-        printTree(c,depth + 1, maxDepth);
-    }
 }
 std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or nothing
     Options opt;
@@ -151,29 +103,43 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
                 return std::nullopt;
             }
         }
-         else if (arg == "-s" || arg == "--sort") {
-             if (i + 1 >= argc) {
-                 std::cerr << "Error: " << arg << " needs a value\n";
-                 return std::nullopt;
-             }
-             std::string value = argv[++i];
-             opt.sort = (value == "size") ? SortKey::Size : SortKey::Name;
-         } else if (!arg.empty() && arg[0] == '-') {
-             std::cerr << "Error: unknown option '" << arg << "'\n";
-             return std::nullopt;
-         } else if (!arg.empty()) {
-             opt.path = arg;
-             havePath = true;
-         } else {
-             std::cerr << "Error: path cannot be empty\n";
-             return std::nullopt;
-         }
+        else if (arg == "-s" || arg == "--sort") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: " << arg << " needs a value\n";
+                return std::nullopt;
+            }
+            std::string value = argv[++i];
+            opt.sort = (value == "size") ? SortKey::Size : SortKey::Name;
+        } else if (!arg.empty() && arg[0] == '-') {
+            std::cerr << "Error: unknown option '" << arg << "'\n";
+            return std::nullopt;
+        } else if (!arg.empty()) {
+            opt.path = arg;
+            havePath = true;
+        } else {
+            std::cerr << "Error: path cannot be empty\n";
+            return std::nullopt;
+        }
     }
     if (!havePath) {
         std::cerr << "Error: missing path\n";
         return std::nullopt;
     }
     return opt;
+}
+
+// report h
+std::string humanSize(std::uintmax_t bytes) {
+    const char* units[] = {"B","K","M","G","T","P"};
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 5) {
+        value /= 1024;
+        ++unit;
+    }
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
+    return buf;
 }
 
 void sortTree(Node& node, SortKey key) {
@@ -187,6 +153,69 @@ void sortTree(Node& node, SortKey key) {
     });
     for (Node& c : node.children) sortTree(c,key);
 }
+std::string makeBar(double fraction, int width) {
+    int filled = static_cast<int>(std::lround(fraction * width));
+    filled = std::clamp(filled,0,width);
+    return "[" + std::string(filled,'#') + std::string(width - filled, ' ') + "]";
+}
+void printTree(const Node& node, int depth, int maxDepth) {
+    if (depth > maxDepth) return;
+    for (const Node& c : node.children) {
+        double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(node.size);
+        std::cout << std::string(depth * 2, ' ') << std::setw(8) << humanSize(c.size) << ' ' << std::fixed
+        << std::setprecision(1) << std::setw(5) << frac * 100 << "% "
+        << makeBar(frac,20) << ' '
+        << c.name << (c.type == NodeType::Directory ? "/" : "")
+        << (c.unreadable ? " [incomplete]" : "") << "\n";
+        printTree(c,depth + 1, maxDepth);
+    }
+}
+// UI
+class Terminal {
+public:
+    Terminal() {
+        initscr();
+        cbreak();
+        noecho();
+        keypad(stdscr,TRUE);
+        curs_set(0);
+    }
+    ~Terminal() {
+        endwin();
+    }
+    Terminal(const Terminal&) = delete;
+    Terminal& operator=(const Terminal&) = delete;
+};
+
+struct Frame {
+    const Node* node;
+    int selected = 0;
+    int top = 0;
+};
+std::string currentPath(const std::vector<Frame>& stack, const std::string& rootPath) {
+    std::string p = rootPath;
+    for (std::size_t i = 1; i < stack.size(); ++i) {
+        p += "/" + stack[i].node->name;
+    }
+    return p;
+}
+void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int rows, int cols) {
+    const Frame& f = stack.back();
+    const Node& dir = *f.node;
+    const auto& kids = dir.children;
+    int visible = std::max(1,rows -2);
+
+    clear();
+    std::string header = currentPath(stack,rootPath) + " " + humanSize(dir.size) + (dir.unreadable ? " [incomplete]" : "");
+    attron
+}
+
+
+
+
+
+
+
 
 int main(int argc, char* argv[]) {
     auto opts = parseArgs(argc,argv);
