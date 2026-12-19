@@ -32,6 +32,7 @@ struct Options {
     fs::path path;
     int maxDepth = 1;
     SortKey sort = SortKey::Size;
+    bool interactive = true;
 };
 
 //scanning
@@ -234,7 +235,8 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
         mvprintw(1 + row,0, line.c_str());
     }
     char pos[48];
-
+    std::snprintf(pos, sizeof pos, " [%d/%d]", kids.empty() ? 0 : f.selected + 1, static_cast<int>(kids.size()));
+    //
 }
 
 void runTui(const Options& opts) {
@@ -243,14 +245,57 @@ void runTui(const Options& opts) {
     Node root = scan(opts.path,seen);
     sortTree(root, opts.sort);
 
+    const std::string rootPath = opts.path.string();
+    std::vector<Frame> stack;
+    stack.push_back(Frame{&root, 0, 0});
+
+    while (true) {
+        int rows , cols;
+        getmaxyx(stdscr, rows,  cols);
+        int visible = std::max(1, rows - 2);
+        drawFrame(stack, rootPath, rows, cols);
+        int ch = getch();
+        Frame& f = stack.back();
+        const auto& kids = f.node->children;
+        int count = static_cast<int>(kids.size());
+        switch (ch) {
+            case 'q':
+                return;
+            case KEY_UP:
+                if (f.selected > 0) {
+                    --f.selected;
+                }
+                break;
+            case KEY_DOWN:
+                if (f.selected < count) {
+                    f.selected = 0;
+                    break;
+                }
+            case KEY_HOME:
+                f.selected = 0;
+                break;
+            case KEY_END:
+                f.selected = std::max(0,count - 1);
+                break;
+            case KEY_NPAGE:
+                f.selected = std::min(f.selected + visible, std::max(0,count - 1));
+                break;
+            case '\n': case KEY_ENTER:
+                if (count > 0 && kids[f.selected].type == NodeType::Directory) {
+                    stack.push_back(Frame{&kids[f.selected],0,0});
+                }
+                break;
+            case '\b':
+                if (stack.size() > 1) {
+                    stack.pop_back();
+                }
+                break;
+            case KEY_RESIZE:
+                break;
+        }
+    }
+
 }
-
-
-
-
-
-
-
 
 int main(int argc, char* argv[]) {
     auto opts = parseArgs(argc,argv);
@@ -263,6 +308,11 @@ int main(int argc, char* argv[]) {
         std::cerr << "Error: cannot access '" << opts->path.string() << "': " << (ec ? ec.message() : "no such path") << "\n";
         return 1;
     }
+    if (opts->interactive) {
+        runTui(*opts);
+        return 0;
+    }
+
     SeenSet seen;
     Node root = scan(opts->path, seen);
     sortTree(root,opts->sort);
@@ -271,38 +321,3 @@ int main(int argc, char* argv[]) {
     printTree(root,0,opts->maxDepth);
     return 0;
 }
-
-// void walk(const fs::path& dir) {
-//     std::error_code ec;
-//     fs::directory_iterator it(dir, ec);
-//
-//     if (ec) {
-//         std::cerr << "Warning: cannot open '" << dir.string() << "': " << ec.message() << "\n";
-//         return;
-//     }
-//     const fs::directory_iterator end;
-//     for (; it != end ; it.increment(ec)) {
-//         if (ec) {
-//             std::cerr << "Warning: error iterating inside '" << dir.string() << "': " << ec.message() << '\n';
-//             ec.clear();
-//             continue;
-//         }
-//         const fs::directory_entry& entry = *it;
-//         std::error_code sym_ec;
-//         if (entry.is_symlink(sym_ec)) {
-//             continue;
-//         }
-//         std::error_code type_ec;
-//         if (entry.is_directory(type_ec)) {
-//             walk(entry.path());
-//         } else if (entry.is_regular_file(type_ec)) {
-//             std::error_code size_ec;
-//             auto sz = entry.file_size(size_ec);
-//             if (size_ec) {
-//                 std::cerr << "Warning: cannot read size of '" << entry.path().string() << "': " << size_ec.message() << "\n";
-//                 continue;
-//             }
-//             std::cout << sz << " " << entry.path().string()<< "\n" ;
-//         }
-//     }
-// }
