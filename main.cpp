@@ -199,6 +199,12 @@ std::string currentPath(const std::vector<Frame>& stack, const std::string& root
     }
     return p;
 }
+std::string formatRow(const Node& c, std::uintmax_t parentSize) {
+    double frac = parentSize == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(parentSize);
+    char head[64];
+    std::snprintf(head, sizeof head, "%8s %5.1f%% ", humanSize(c.size).c_str(), frac * 100);
+    return std::string(head) + makeBar(frac,20) + " " + c.name + (c.type == NodeType::Directory ? "/" : "") + (c.unreadable ? " [incompleate]" : "");
+}
 void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int rows, int cols) {
     const Frame& f = stack.back();
     const Node& dir = *f.node;
@@ -207,7 +213,36 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
 
     clear();
     std::string header = currentPath(stack,rootPath) + " " + humanSize(dir.size) + (dir.unreadable ? " [incomplete]" : "");
-    attron
+    attron(A_BOLD);
+    mvaddnstr(0,0, header.c_str(), cols - 1);
+    attroff(A_BOLD);
+
+    if (kids.empty()) mvaddnstr(1,2,"(empty)",cols - 3);
+
+    for (int row = 0 ; row < visible ; ++row) {
+        int idx = f.top + row;
+        if (idx >= static_cast<int>(kids.size())) {
+            break;
+        }
+        std::string line = formatRow(kids[idx],dir.size);
+        if (static_cast<int>(line.size()) < cols) {
+            line.append(cols - line.size(), ' ');
+        }
+        if (idx == f.selected) {
+            attron(A_REVERSE);
+        }
+        mvprintw(1 + row,0, line.c_str());
+    }
+    char pos[48];
+
+}
+
+void runTui(const Options& opts) {
+    Terminal session;
+    SeenSet seen;
+    Node root = scan(opts.path,seen);
+    sortTree(root, opts.sort);
+
 }
 
 
