@@ -49,7 +49,7 @@ Node scan(const fs::path& path, SeenSet& seen) {
     else if (S_ISLNK(st.st_mode)) node.type = NodeType::Symlink;
     else if (S_ISREG(st.st_mode)) node.type = NodeType::File;
 
-    node.size = st.st_size;
+    node.size = static_cast<std::uintmax_t>(st.st_blocks) * 512;
     if (!S_ISDIR(st.st_mode) && st.st_nlink > 1) {
         FileId id{st.st_dev, st.st_ino};
         if (!seen.insert(id).second) {
@@ -177,7 +177,7 @@ std::string makeBar(double fraction, int width) {
     return "[" + std::string(filled,'#') + std::string(width - filled, ' ') + "]";
 }
 void printTree(const Node& node, int depth, int maxDepth) {
-    if (depth > maxDepth) return;
+    if (depth >= maxDepth) return;
     for (const Node& c : node.children) {
         double frac = node.size == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(node.size);
         std::cout << std::string(depth * 2, ' ') << std::setw(8) << humanSize(c.size) << ' ' << std::fixed
@@ -234,7 +234,7 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
     const auto& kids = dir.children;
     int visible = std::max(1,rows -2);
 
-    clear();
+    erase();
     std::string header = currentPath(stack,rootPath) + " " + humanSize(dir.size) + (dir.unreadable ? " [incomplete]" : "");
     attron(A_BOLD);
     mvaddnstr(0,0, header.c_str(), cols - 1);
@@ -254,7 +254,8 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
         if (idx == f.selected) {
             attron(A_REVERSE);
         }
-        mvprintw(1 + row,0, line.c_str());
+        mvaddnstr(1 + row, 0, line.c_str(), cols - 1);
+        attroff(A_REVERSE);
     }
     char pos[48];
     std::snprintf(pos, sizeof pos, " [%d/%d]", kids.empty() ? 0 : f.selected + 1, static_cast<int>(kids.size()));
@@ -303,12 +304,12 @@ void runTui(const Options& opts) {
             case KEY_NPAGE: case KEY_PPAGE:
                 f.selected = std::min(f.selected + visible, std::max(0,count - 1));
                 break;
-            case '\n': case KEY_ENTER:
+            case '\n': case KEY_ENTER: case KEY_RIGHT:
                 if (count > 0 && kids[f.selected].type == NodeType::Directory) {
                     stack.push_back(Frame{&kids[f.selected],0,0});
                 }
                 break;
-            case '\b': case KEY_BACKSPACE:
+            case '\b': case KEY_BACKSPACE : case KEY_LEFT:
                 if (stack.size() > 1) {
                     stack.pop_back();
                 }
