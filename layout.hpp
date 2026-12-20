@@ -16,4 +16,4 @@ struct Placed {
 };
 
 
-std::vector<Placed> layoutTreemap(const std::vector<Weighted>& items, int cols, int rows);
+std::vector<Placed> layoutTreemap( std::vector<Weighted>& items, int cols, int rows);

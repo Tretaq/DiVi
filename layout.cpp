@@ -6,6 +6,16 @@ namespace {
     struct RectF {
         double x , y , w , h;
     };
+    int snap(double v) {
+        return static_cast<int>(std::lround(v));
+    }
+    RectI toCells(const RectF& r) {
+        int x0 = snap(r.x);
+        int x1 = snap(r.x + r.w);
+        int y0 = snap(r.y);
+        int y1 = snap(r.y + r.h);
+        return RectI{x0,y0,x1-x0,y1-y0};
+    }
     double worst(const std::vector<double>& row, double side) {
         double s = 0, rmax = 0, rmin = std::numeric_limits<double>::max();
         for (double a : row) {
@@ -52,19 +62,24 @@ namespace {
             for (std::size_t k = i; k < j; ++k) {
                 double len = items[k].weight * scale / thickness;
                 RectF r = column ? RectF{rest.x , pos , thickness , len} : RectF{pos, rest.y, len, thickness};
-                out.push_back({items[k].id,})
+                out.push_back({items[k].id,toCells(r)});
+                pos += len;
             }
-
+            if (column) {
+                rest.w -= thickness;
+            } else {
+                rest.h -= thickness;
+            }
+            i = j;
         }
-
+        return out;
     }
-
 }
 
 
 
 
-std::vector<Placed> layoutTreemap(const std::vector<Weighted> &items, int cols, int rows) {
+std::vector<Placed> layoutTreemap( std::vector<Weighted> &items, int cols, int rows) {
     if (cols <= 0 || rows <= 0) return {};
 
     std::sort(items.begin(), items.end(), [](const Weighted& a, const Weighted& b) {
@@ -72,5 +87,5 @@ std::vector<Placed> layoutTreemap(const std::vector<Weighted> &items, int cols, 
     });
 
     RectF area{0,0,static_cast<double>(cols),rows* 2.0};
-
+    return squarify(items,area);
 }

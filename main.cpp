@@ -12,6 +12,9 @@
 #include <string>
 #include <utility>
 #include <ncurses.h>
+
+#include "layout.hpp"
+struct Frame;
 namespace fs = std::filesystem;
 
 enum class NodeType { File, Directory, Symlink, Other};
@@ -188,6 +191,7 @@ void printTree(const Node& node, int depth, int maxDepth) {
         printTree(c,depth + 1, maxDepth);
     }
 }
+
 // UI
 class Terminal {
 public:
@@ -320,7 +324,23 @@ void runTui(const Options& opts) {
     }
 
 }
+// treemap
 
+void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, const std::vector<Placed>& placed, int selectedPlaced, int rows, int cols) {
+    const Frame& f = stack.back();
+    const Node& dir = *f.node;
+    const int top = 1;
+    erase();
+    std::string header = currentPath(stack, rootPath) + " " + humanSize(dir.size) + (dir.unreadable ? " [incomplete]" : "");
+    attron(A_BOLD);
+    mvaddnstr(0,0,header.c_str(), cols - 1);
+    attroff(A_BOLD);
+    if (placed.empty()) {
+        mvaddnstr(1,2,"(empty)", cols - 3);
+    }
+    for ()
+
+}
 int main(int argc, char* argv[]) {
     auto opts = parseArgs(argc,argv);
     if (!opts) {
