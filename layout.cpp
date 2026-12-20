@@ -6,12 +6,56 @@ namespace {
     struct RectF {
         double x , y , w , h;
     };
-
+    double worst(const std::vector<double>& row, double side) {
+        double s = 0, rmax = 0, rmin = std::numeric_limits<double>::max();
+        for (double a : row) {
+            s += a;
+            rmax = std::max(rmax,a);
+            rmin = std::min(rmin,a);
+        }
+        double s2 = s * s, w2 = side * side;
+        return std::max(w2 * rmax / s2, s2 / (w2 * rmin));
+    }
     std::vector<Placed> squarify(const std::vector<Weighted>& items, RectF area) {
         std::vector<Placed> out;
         double total = 0;
         for (const auto& it : items) total += it.weight;
         if (total <= 0) return out;
+        const double scale = area.w * area.h / total;
+        RectF rest = area;
+        std::size_t i = 0;
+
+        while (i < items.size()) {
+            const double side = std::min(rest.w,rest.h);
+
+            std::vector<double> row;
+            double prevWorst = std::numeric_limits<double>::infinity();
+            std::size_t j = i;
+            while (j < items.size()) {
+                row.push_back(items[j].weight * scale);
+                double w = worst(row,side);
+                if (w > prevWorst) {
+                    row.pop_back();
+                    break;
+                }
+                prevWorst = w;
+                ++j;
+            }
+            double rowArea = 0;
+            for (double a : row) {
+                rowArea += a;
+            }
+            const double thickness = rowArea/side;
+            const bool column = rest.w >= rest.h;
+
+            double pos = column ? rest.y : rest.x;
+            for (std::size_t k = i; k < j; ++k) {
+                double len = items[k].weight * scale / thickness;
+                RectF r = column ? RectF{rest.x , pos , thickness , len} : RectF{pos, rest.y, len, thickness};
+                out.push_back({items[k].id,})
+            }
+
+        }
 
     }
 
