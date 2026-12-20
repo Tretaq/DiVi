@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <iomanip>
 #include <string>
 #include <utility>
@@ -338,8 +339,56 @@ void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, c
     if (placed.empty()) {
         mvaddnstr(1,2,"(empty)", cols - 3);
     }
-    for ()
+    for (std::size_t n = 0; n < placed.size(); ++n) {
+        const RectI& r = placed[n].rect;
+        if (r.w <= 0 || r.h <= 0) continue;
+        const Node& c = dir.children[placed[n].id];
+        const int gapX = r.w > 2 ? 1 : 0;
+        const int gapY = r.h > 3 ? 1 : 0;
+        const int w = r.w - gapX, h =  r.h - gapY;
 
+        int attrs = static_cast<int>(A_BOLD);// maybe some color?
+        if (static_cast<int>(n) == selectedPlaced) {
+            attrs |= A_REVERSE;
+        }
+        attron(attrs);
+            const std::string blank(w,' ');
+            for (int row = 0 ; row < h; ++row) {
+                mvaddnstr(top + r.y + row, r.x, blank.c_str(), w);
+            }
+        if (w >= 5) {
+            std::string label = c.name + (c.type == NodeType::Directory ? "/" : "");
+            mvaddnstr(top + r.y, r.x + 1, label.c_str(), w - 2);
+            if ( h >= 2) {
+                double pct = dir.size == 0 ? 0.0 : 100.0 * c.size / dir.size;
+                char buf[48];
+                std::snprintf(buf,sizeof buf, "%s %.0f%%", humanSize(c.size).c_str(), pct);
+                mvaddnstr(top + r.y + 1, r.x + 1, buf, w - 2);
+            }
+        }
+        attroff(attrs);
+    }
+    if (selectedPlaced >= 0) {
+        const Node& c = dir.children[placed[selectedPlaced].id];
+        char pct[16];
+        std::snprintf(pct, sizeof pct, "%.1f", dir.size == 0 ? 0.0 : 100.0 * c.size / dir.size);
+        std::string info = c.name + (c.type == NodeType::Directory ? "/" : "") + " " + humanSize(c.size) + " " + pct + "% of this folder" + (c.unreadable ? " [incomplete]" : "");
+        attron(A_BOLD);
+        mvaddnstr(rows - 2, 0 , info.c_str(), cols - 1);
+        attroff(A_BOLD);
+    }
+    const char* names[] = {"file", "dir","link","other"};
+    int x = 0;
+    for (int t = 0; t < 4 ; ++t) {
+        attron(COLOR_PAIR(1 + t * 2));
+        mvaddstr(rows - 1, x , " ");
+        attroff(COLOR_PAIR(1 + t * 2));
+        mvprintw(rows - 1, x + 3, "%s",names[t]);
+        x+= 3 + static_cast<int>(std::strlen(names[t])) + 2;
+    }
+    if (cols - x - 2 > 0) {
+        mvaddnstr(rows -1, x+ 1, "Tab list  arrows move  Enter open  Backspace up  q quit", cols - x - 2);
+    }
 }
 int main(int argc, char* argv[]) {
     auto opts = parseArgs(argc,argv);
