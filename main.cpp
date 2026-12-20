@@ -32,7 +32,7 @@ struct Options {
     fs::path path;
     int maxDepth = 1;
     SortKey sort = SortKey::Size;
-    bool interactive = true;
+    bool interactive = false;
 };
 
 //scanning
@@ -86,6 +86,7 @@ void printUsage(const char* prog) {
 std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or nothing
     Options opt;
     bool havePath = false;
+
     for (int i = 1 ; i < argc ; ++i) {
         std::string arg = argv[i];
         if (arg == "-d"|| arg == "--depth") {
@@ -93,13 +94,15 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
                 std::cerr << "Error: " << arg << " needs a value\n";
                 return std::nullopt;
             }
+            std::string value = argv[++i];
+            std::size_t pos = 0;
             try {
-                opt.maxDepth = std::stoi(argv[++i]);
+                opt.maxDepth = std::stoi(value, &pos);
             } catch (const std::exception&) {
                 std::cerr << "Error: invalid depth '" << argv[i] << "'\n";
                 return std::nullopt;
             }
-            if (opt.maxDepth < 0) {
+            if (pos != value.size() || opt.maxDepth < 0) {
                 std::cerr << "Error: depth must be >= 0\n";
                 return std::nullopt;
             }
@@ -110,8 +113,18 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
                 return std::nullopt;
             }
             std::string value = argv[++i];
-            opt.sort = (value == "size") ? SortKey::Size : SortKey::Name;
-        } else if (!arg.empty() && arg[0] == '-') {
+            if (value == "size") {
+                opt.sort = SortKey::Size;
+            } else if (value == "name") {
+                opt.sort = SortKey::Name;
+            } else {
+                std::cerr << "Error: unknown option '" << arg << "'\n";
+                return std::nullopt;
+            }
+        } else if (arg == "-i" || arg == "--interactive") {
+            opt.interactive = true;
+        }
+        else if (!arg.empty() && arg[0] == '-') {
             std::cerr << "Error: unknown option '" << arg << "'\n";
             return std::nullopt;
         } else if (!arg.empty()) {
@@ -139,7 +152,11 @@ std::string humanSize(std::uintmax_t bytes) {
         ++unit;
     }
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%.1f%s",value,units[unit]);
+   if (unit > 0 && value < 10) {
+       std::snprintf(buf,sizeof buf, "%.1f%s", std::ceil(value * 10) / 10 , units[unit]);
+   } else {
+       std::snprintf(buf, sizeof buf , "%.0f%s", std::ceil(value), units[unit]);
+   }
     return buf;
 }
 
@@ -175,6 +192,7 @@ void printTree(const Node& node, int depth, int maxDepth) {
 class Terminal {
 public:
     Terminal() {
+        std::setlocale(LC_ALL,"");
         initscr();
         cbreak();
         noecho();
@@ -206,6 +224,10 @@ std::string formatRow(const Node& c, std::uintmax_t parentSize) {
     std::snprintf(head, sizeof head, "%8s %5.1f%% ", humanSize(c.size).c_str(), frac * 100);
     return std::string(head) + makeBar(frac,20) + " " + c.name + (c.type == NodeType::Directory ? "/" : "") + (c.unreadable ? " [incompleate]" : "");
 }
+void adjustScroll(Frame& f, int visible) {
+    if (f.selected < f.top) f.top = f.selected;
+    if (f.selected > f.top+visible) f.top = f.selected - visible + 1;
+}
 void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int rows, int cols) {
     const Frame& f = stack.back();
     const Node& dir = *f.node;
@@ -236,15 +258,15 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
     }
     char pos[48];
     std::snprintf(pos, sizeof pos, " [%d/%d]", kids.empty() ? 0 : f.selected + 1, static_cast<int>(kids.size()));
-    //
+    std::string footer = std::string("Up/Down move PgUp/PgDn Enter open Backspace up q quit") + pos;
+    mvaddnstr(rows - 1, 0, footer.c_str(), cols - 1);
 }
 
 void runTui(const Options& opts) {
-    Terminal session;
     SeenSet seen;
     Node root = scan(opts.path,seen);
     sortTree(root, opts.sort);
-
+    Terminal session;
     const std::string rootPath = opts.path.string();
     std::vector<Frame> stack;
     stack.push_back(Frame{&root, 0, 0});
@@ -253,6 +275,7 @@ void runTui(const Options& opts) {
         int rows , cols;
         getmaxyx(stdscr, rows,  cols);
         int visible = std::max(1, rows - 2);
+        adjustScroll(stack.back(), visible);
         drawFrame(stack, rootPath, rows, cols);
         int ch = getch();
         Frame& f = stack.back();
@@ -267,8 +290,8 @@ void runTui(const Options& opts) {
                 }
                 break;
             case KEY_DOWN:
-                if (f.selected < count) {
-                    f.selected = 0;
+                if (f.selected + 1 < count) {
+                    ++f.selected;
                     break;
                 }
             case KEY_HOME:
@@ -277,7 +300,7 @@ void runTui(const Options& opts) {
             case KEY_END:
                 f.selected = std::max(0,count - 1);
                 break;
-            case KEY_NPAGE:
+            case KEY_NPAGE: case KEY_PPAGE:
                 f.selected = std::min(f.selected + visible, std::max(0,count - 1));
                 break;
             case '\n': case KEY_ENTER:
@@ -285,7 +308,7 @@ void runTui(const Options& opts) {
                     stack.push_back(Frame{&kids[f.selected],0,0});
                 }
                 break;
-            case '\b':
+            case '\b': case KEY_BACKSPACE:
                 if (stack.size() > 1) {
                     stack.pop_back();
                 }
