@@ -146,7 +146,7 @@ std::optional<Options> parseArgs(int argc, char* argv[]) { //return struct or no
     return opt;
 }
 
-// report h
+
 std::string humanSize(std::uintmax_t bytes) {
     const char* units[] = {"B","K","M","G","T","P"};
     double value = static_cast<double>(bytes);
@@ -267,63 +267,26 @@ void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int
     std::string footer = std::string("Up/Down move PgUp/PgDn Enter open Backspace up q quit") + pos;
     mvaddnstr(rows - 1, 0, footer.c_str(), cols - 1);
 }
+int pairFor(NodeType t, std::size_t index) {
+    return  1+ static_cast<int>(t) * 2 + static_cast<int>(index % 2);
+}
 
-void runTui(const Options& opts) {
-    SeenSet seen;
-    Node root = scan(opts.path,seen);
-    sortTree(root, opts.sort);
-    Terminal session;
-    const std::string rootPath = opts.path.string();
-    std::vector<Frame> stack;
-    stack.push_back(Frame{&root, 0, 0});
-
-    while (true) {
-        int rows , cols;
-        getmaxyx(stdscr, rows,  cols);
-        int visible = std::max(1, rows - 2);
-        adjustScroll(stack.back(), visible);
-        drawFrame(stack, rootPath, rows, cols);
-        int ch = getch();
-        Frame& f = stack.back();
-        const auto& kids = f.node->children;
-        int count = static_cast<int>(kids.size());
-        switch (ch) {
-            case 'q':
-                return;
-            case KEY_UP:
-                if (f.selected > 0) {
-                    --f.selected;
-                }
-                break;
-            case KEY_DOWN:
-                if (f.selected + 1 < count) {
-                    ++f.selected;
-                    break;
-                }
-            case KEY_HOME:
-                f.selected = 0;
-                break;
-            case KEY_END:
-                f.selected = std::max(0,count - 1);
-                break;
-            case KEY_NPAGE: case KEY_PPAGE:
-                f.selected = std::min(f.selected + visible, std::max(0,count - 1));
-                break;
-            case '\n': case KEY_ENTER: case KEY_RIGHT:
-                if (count > 0 && kids[f.selected].type == NodeType::Directory) {
-                    stack.push_back(Frame{&kids[f.selected],0,0});
-                }
-                break;
-            case '\b': case KEY_BACKSPACE : case KEY_LEFT:
-                if (stack.size() > 1) {
-                    stack.pop_back();
-                }
-                break;
-            case KEY_RESIZE:
-                break;
+void initColors() {
+    if (!has_colors()) return;
+    use_default_colors();
+    const short bg[4][2] = {{COLOR_GREEN, COLOR_CYAN}, {COLOR_BLUE, COLOR_MAGENTA},{COLOR_YELLOW,COLOR_WHITE},{COLOR_RED,COLOR_RED}};
+    for (int t = 0 ; t < 4; t++) {
+        for (int s = 0 ; s < 2; ++s) {
+            init_pair(1 + t * 2 + s, COLOR_WHITE, bg[t][s]);
         }
     }
-
+}
+int findPlaced(const std::vector<Placed>& placed, std::size_t id) {
+    for (std::size_t  i = 0; i < placed.size(); ++i) {
+        if (placed[i].id == id && placed[i].rect.w > 0 && placed[i].rect.h > 0) {
+            return static_cast<int>(i);
+        }
+    }
 }
 // treemap
 
@@ -347,7 +310,7 @@ void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, c
         const int gapY = r.h > 3 ? 1 : 0;
         const int w = r.w - gapX, h =  r.h - gapY;
 
-        int attrs = static_cast<int>(A_BOLD);// maybe some color?
+        int attrs = static_cast<int>(COLOR_PAIR(pairFor(c.type, n)) | A_BOLD);
         if (static_cast<int>(n) == selectedPlaced) {
             attrs |= A_REVERSE;
         }
@@ -390,6 +353,87 @@ void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, c
         mvaddnstr(rows -1, x+ 1, "Tab list  arrows move  Enter open  Backspace up  q quit", cols - x - 2);
     }
 }
+void runTui(const Options& opts) {
+    SeenSet seen;
+    Node root = scan(opts.path,seen);
+    sortTree(root, opts.sort);
+    Terminal session;
+    initColors();
+    const std::string rootPath = opts.path.string();
+    std::vector<Frame> stack;
+    stack.push_back(Frame{&root, 0, 0});
+
+    while (true) {
+        bool treemap = false;
+
+        int rows , cols;
+        getmaxyx(stdscr, rows,  cols);
+        int visible = std::max(1, rows - 2);
+        const int th = std::max(1, rows - 3);
+        std::vector<Placed> placed;
+        int sel = -1;
+        if (treemap) {
+            Frame& cur = stack.back();
+            std::vector<Weighted> items;
+            for (std::size_t i = 0; i < cur.node->children.size(); ++i) {
+                items.push_back({i,static_cast<double>(cur.node->children[i].size)});
+            }
+            placed = layoutTreemap(items,cols,th);
+            sel = findPlaced(placed,static_cast<std::size_t>(cur.selected));
+            if (sel < 0 && !placed.empty()) {
+                sel = 0;
+                cur.selected = static_cast<int>(placed[0].id);
+            }
+            drawTreemap(stack,rootPath,placed,sel,rows,cols);
+        }else {
+            adjustScroll(stack.back(),visible);
+            drawFrame(stack,rootPath,rows,cols);
+        }
+
+        int ch = getch();
+        Frame& f = stack.back();
+        const auto& kids = f.node->children;
+        int count = static_cast<int>(kids.size());
+
+        switch (ch) {
+            case 'q':
+                return;
+            case KEY_UP:
+                if (f.selected > 0) {
+                    --f.selected;
+                }
+                break;
+            case KEY_DOWN:
+                if (f.selected + 1 < count) {
+                    ++f.selected;
+                    break;
+                }
+            case KEY_HOME:
+                f.selected = 0;
+                break;
+            case KEY_END:
+                f.selected = std::max(0,count - 1);
+                break;
+            case KEY_NPAGE: case KEY_PPAGE:
+                f.selected = std::min(f.selected + visible, std::max(0,count - 1));
+                break;
+            case '\n': case KEY_ENTER: case KEY_RIGHT:
+                if (count > 0 && kids[f.selected].type == NodeType::Directory) {
+                    stack.push_back(Frame{&kids[f.selected],0,0});
+                }
+                break;
+            case '\b': case KEY_BACKSPACE : case KEY_LEFT:
+                if (stack.size() > 1) {
+                    stack.pop_back();
+                }
+                break;
+            case KEY_RESIZE:
+                break;
+        }
+    }
+
+}
+
 int main(int argc, char* argv[]) {
     auto opts = parseArgs(argc,argv);
     if (!opts) {
