@@ -17,7 +17,9 @@ namespace {
         return RectI{x0,y0,x1-x0,y1-y0};
     }
     double worst(const std::vector<double>& row, double side) {
+
         double s = 0, rmax = 0, rmin = std::numeric_limits<double>::max();
+        if (side <= 0.0 || rmin <= 0.0) return std::numeric_limits<double>::infinity();
         for (double a : row) {
             s += a;
             rmax = std::max(rmax,a);
@@ -66,9 +68,11 @@ namespace {
                 pos += len;
             }
             if (column) {
+                rest.x += thickness;
                 rest.w -= thickness;
             } else {
-                rest.h -= thickness;
+                rest.y += thickness;
+                rest.h -=thickness;
             }
             i = j;
         }
@@ -86,6 +90,6 @@ std::vector<Placed> layoutTreemap( std::vector<Weighted> &items, int cols, int r
         return a.weight != b.weight ? a.weight > b.weight : a.id < b.id;
     });
 
-    RectF area{0,0,static_cast<double>(cols),rows* 2.0};
+    RectF area{0,0,static_cast<double>(cols),static_cast<double>(rows)};
     return squarify(items,area);
 }

@@ -227,11 +227,11 @@ std::string formatRow(const Node& c, std::uintmax_t parentSize) {
     double frac = parentSize == 0 ? 0.0 : static_cast<double>(c.size) / static_cast<double>(parentSize);
     char head[64];
     std::snprintf(head, sizeof head, "%8s %5.1f%% ", humanSize(c.size).c_str(), frac * 100);
-    return std::string(head) + makeBar(frac,20) + " " + c.name + (c.type == NodeType::Directory ? "/" : "") + (c.unreadable ? " [incompleate]" : "");
+    return std::string(head) + makeBar(frac,20) + " " + c.name + (c.type == NodeType::Directory ? "/" : "") + (c.unreadable ? " [incomplete]" : "");
 }
 void adjustScroll(Frame& f, int visible) {
     if (f.selected < f.top) f.top = f.selected;
-    if (f.selected > f.top+visible) f.top = f.selected - visible + 1;
+    if (f.selected >= f.top+visible) f.top = f.selected - visible + 1;
 }
 void drawFrame(const std::vector<Frame>& stack, const std::string& rootPath, int rows, int cols) {
     const Frame& f = stack.back();
@@ -273,6 +273,7 @@ int pairFor(NodeType t, std::size_t index) {
 
 void initColors() {
     if (!has_colors()) return;
+    start_color();
     use_default_colors();
     const short bg[4][2] = {{COLOR_GREEN, COLOR_CYAN}, {COLOR_BLUE, COLOR_MAGENTA},{COLOR_YELLOW,COLOR_WHITE},{COLOR_RED,COLOR_RED}};
     for (int t = 0 ; t < 4; t++) {
@@ -429,14 +430,14 @@ void runTui(const Options& opts) {
                 break;
             case KEY_UP:
                 if (treemap) {
-                    moveTree(0, +1);
+                    moveTree(0, -1);
                 }else if (f.selected > 0) {
                     --f.selected;
                 }
                 break;
             case KEY_DOWN:
                 if (treemap) {
-                    moveTree(0, -1);
+                    moveTree(0, +1);
                 }else  if (f.selected + 1 < count) {
                     ++f.selected;
                 }
@@ -457,8 +458,11 @@ void runTui(const Options& opts) {
             case KEY_END:
                 f.selected = std::max(0,count - 1);
                 break;
-            case KEY_NPAGE: case KEY_PPAGE:
+            case KEY_NPAGE:
                 f.selected = std::min(f.selected + visible, std::max(0,count - 1));
+                break;
+            case KEY_PPAGE:
+                f.selected = std::max(0,f.selected - visible);
                 break;
             case '\n': case KEY_ENTER:
                 if (count > 0 && kids[f.selected].type == NodeType::Directory) {
