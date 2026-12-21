@@ -287,7 +287,8 @@ int findPlaced(const std::vector<Placed>& placed, std::size_t id) {
             return static_cast<int>(i);
         }
     }
-}
+    return  -1;
+};
 // treemap
 
 void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, const std::vector<Placed>& placed, int selectedPlaced, int rows, int cols) {
@@ -353,6 +354,28 @@ void drawTreemap(const std::vector<Frame>& stack, const std::string& rootPath, c
         mvaddnstr(rows -1, x+ 1, "Tab list  arrows move  Enter open  Backspace up  q quit", cols - x - 2);
     }
 }
+int moveSelection(const std::vector<Placed>& placed, int cur, int dx, int dy) {
+    const RectI& a = placed[cur].rect;
+    double ax = a.x + a.w / 2.0, ay = (a.y + a.h /2.0) * 2.0;
+    int best = cur;
+    double bestScore = 1e18;
+    for (int i = 0 ; i < static_cast<int>(placed.size()); ++i) {
+        if (i == cur) continue;
+        const RectI& b = placed[i].rect;
+        if (b.w <= 0 || b.h <= 0) continue;
+        double bx = b.x + b.w / 2.0, by = (b.y + b.h / 2.0) * 2.0;
+        double ddx = bx - ax , ddy = by - ay;
+        double along = ddx * dx + ddy * dy;
+        if (along <= 0) continue;
+        double across = std::abs(dx != 0 ? ddy : ddx);
+        double score = along + 2.0 * across;
+        if (score < bestScore) {
+            bestScore = score;
+            best = i;
+        }
+    }
+    return best;
+}
 void runTui(const Options& opts) {
     SeenSet seen;
     Node root = scan(opts.path,seen);
@@ -362,10 +385,8 @@ void runTui(const Options& opts) {
     const std::string rootPath = opts.path.string();
     std::vector<Frame> stack;
     stack.push_back(Frame{&root, 0, 0});
-
+    bool treemap = false;
     while (true) {
-        bool treemap = false;
-
         int rows , cols;
         getmaxyx(stdscr, rows,  cols);
         int visible = std::max(1, rows - 2);
@@ -394,20 +415,42 @@ void runTui(const Options& opts) {
         Frame& f = stack.back();
         const auto& kids = f.node->children;
         int count = static_cast<int>(kids.size());
-
+        auto moveTree = [&](int dx, int dy) {
+            if (sel >= 0) {
+                int next = moveSelection(placed,sel,dx,dy);
+                f.selected = static_cast<int>(placed[next].id);
+            }
+        };
         switch (ch) {
             case 'q':
                 return;
+            case '\t':
+                treemap = !treemap;
+                break;
             case KEY_UP:
-                if (f.selected > 0) {
+                if (treemap) {
+                    moveTree(0, +1);
+                }else if (f.selected > 0) {
                     --f.selected;
                 }
                 break;
             case KEY_DOWN:
-                if (f.selected + 1 < count) {
+                if (treemap) {
+                    moveTree(0, -1);
+                }else  if (f.selected + 1 < count) {
                     ++f.selected;
-                    break;
                 }
+                break;
+            case KEY_LEFT:
+                if (treemap) {
+                    moveTree(-1,0);
+                }
+                break;
+            case KEY_RIGHT:
+                if (treemap) {
+                    moveTree(+1,0);
+                }
+                break;
             case KEY_HOME:
                 f.selected = 0;
                 break;
@@ -417,12 +460,12 @@ void runTui(const Options& opts) {
             case KEY_NPAGE: case KEY_PPAGE:
                 f.selected = std::min(f.selected + visible, std::max(0,count - 1));
                 break;
-            case '\n': case KEY_ENTER: case KEY_RIGHT:
+            case '\n': case KEY_ENTER:
                 if (count > 0 && kids[f.selected].type == NodeType::Directory) {
                     stack.push_back(Frame{&kids[f.selected],0,0});
                 }
                 break;
-            case '\b': case KEY_BACKSPACE : case KEY_LEFT:
+            case '\b': case KEY_BACKSPACE:
                 if (stack.size() > 1) {
                     stack.pop_back();
                 }
